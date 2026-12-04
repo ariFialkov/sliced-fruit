@@ -19,14 +19,27 @@ export const CONFIG = {
     rollerz: {
       // Fallback id only: a platform launch names the game itself (`gameId=`).
       gameId: 'sliced-fruit',
-      // The SDK script for the environment the game targets, from the Rollerz
-      // docs (Getting started). The SDK build fixes its environment and bridge,
-      // so testing and production use different scripts. The npm package's
-      // dist/sdk.global.js is a development build wired to a localhost bridge;
-      // it is for types and local tooling, not for shipping.
-      scriptUrl: '',
-      // Optional Subresource Integrity hash for scriptUrl ('sha384-…').
-      integrity: '',
+      // The scripts for the environment the game targets, loaded in this
+      // order: the SDK, then Ragency (the SDK extension that checks the win
+      // shown on screen against the win paid). Each SDK build fixes its own
+      // environment and bridge, so these are the TESTING environment's; take
+      // the production URLs from the production docs at launch. The npm
+      // package's dist/sdk.global.js is a development build wired to a
+      // localhost bridge, for types only. `global` is the name each script
+      // defines; one the host page already loaded is not loaded again.
+      // `integrity` takes an optional Subresource Integrity hash ('sha384-…').
+      scripts: [
+        { src: 'https://test.rollerz.dev/sdk/sdk.global.js', global: 'RollerzSDK', integrity: '' },
+        { src: 'https://test.rollerz.dev/ragency/ragency.global.js', global: 'ragency', integrity: '' },
+      ],
+      // Single Shot preset (its ladder of bands): '' keeps the engine's
+      // default, 'classic' (0, 0.5, 1, 2, 5, 20). Others: 'steady' (0–3),
+      // 'spiky' (0–100), 'always-pays' (0.2–5), 'ragency' (0–49.98).
+      preset: '',
+      // Testing only: force every round's outcome — 'NO_WIN', 'TOP_BAND', or
+      // 'BAND_0' to 'BAND_11'. Honoured only where the server allows test
+      // outcomes; anywhere else every play is refused. Keep '' to ship.
+      testOutcome: '',
       enableLogging: false,
       // collect() is idempotent, so a failed collect is retried this many
       // times with backoff before asking the player to reload.

@@ -468,3 +468,36 @@ html, body {
 .notice-msg { margin: 4px 0 20px; line-height: 1.5; opacity: 0.85; }
 .notice-actions { display: flex; flex-direction: column; gap: 8px; }
 .notice-actions .btn-primary { margin-bottom: 0; }
+
+.menu-max {
+  margin: -4px 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #69f0a0;
+}
+
+.ladder {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 0 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.band {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.band.hit {
+  color: #3b2400;
+  background: linear-gradient(135deg, #ffd43b, #ff922b);
+  box-shadow: 0 0 14px rgba(255, 190, 60, 0.6);
+}

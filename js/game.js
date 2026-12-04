@@ -7,6 +7,7 @@
 //   onRoundEnd(summary) — the round's total has landed on its payout
 //   onBomb()            — a disguised bomb went off (for screen shake/vignette)
 //   onFrenzy(on)        — the frenzy window opened or closed
+//   onWinChange(total)  — the round total on screen changed (for Ragency)
 //   formatMoney(minor)  — formats integer minor units for labels
 // ============================================================================
 
@@ -46,6 +47,7 @@ export class Game {
     this.trailCtx = trailCanvas.getContext('2d');
 
     this.balance = 0;      // minor units, always the backend's figure
+    this.shownTotal = null; // last round total reported through onWinChange
     this.selectedBet = 0;  // minor units, one of the backend's play amounts
     this.mode = 'ambient'; // ambient | countdown | playing | settling
     this.elapsed = 0;
@@ -196,6 +198,10 @@ export class Game {
   }
 
   pushHud() {
+    if (this.inRound && this.director.runningTotal !== this.shownTotal) {
+      this.shownTotal = this.director.runningTotal;
+      this.cb.onWinChange?.(this.shownTotal);
+    }
     this.cb.onHud?.({
       balance: this.balance,
       total: this.director.runningTotal,
@@ -226,6 +232,7 @@ export class Game {
     this.elapsed = 0;
     this.spawnTimer = 0.4;
     this.balance = round.balance;
+    this.shownTotal = null;
     this.director.startRound(round.stake, round.payout);
     this.blender?.reset();
 

@@ -70,16 +70,21 @@ blender — only choreographs how the round total travels to that number.
 
 ## Rollerz SDK integration
 
-`js/backend.js` runs each round as one Single Shot play, following the SDK's
-types (`@rollerz/sdk` / `@rollerz/types` 0.2.0, installed as dev dependencies
-for editor autocomplete via `jsconfig.json`):
+`js/backend.js` runs each round as one Single Shot play (a single-request
+engine), following the Rollerz docs and the SDK's types (`@rollerz/sdk`,
+`@rollerz/types` and `@rollerz/ragency`, installed as dev dependencies for
+editor autocomplete via `jsconfig.json`). It loads two scripts, in order:
+the SDK, then Ragency.
 
 | Step | Call | Notes |
 | --- | --- | --- |
 | Start | `init(gameId, { engineId: Engines.SINGLE_SHOT })` | A platform launch names the game itself; `gameId` is the fallback. |
 | Open | `openGame()` | Balance, currency, play amounts (choice `shot`), demo/real mode. |
 | Resume | `collect(resume.roundId)` | A round left open by a reload or a dropped connection is settled first; the player is told what it paid. |
-| Play | `play(stake, { choice: 'shot' })` | `stake` must be one of `getPlayAmounts()`. Returns `totalWinAmount` and `data.multiple`. |
+| Preset | `setPreset(name)` | Optional (`backend.rollerz.preset`); the session opens on `classic`. |
+| Play | `play(stake, { choice: 'shot' })` | `stake` must be one of `getPlayAmounts()`. Returns `totalWinAmount` (stake × `data.multiple`) and the `data.band` it landed in. |
+| Show | `ragency.updateWin(…)` | Every change to the total on screen, with the round id. |
+| Played out | `ragency.reportResult(…)` | When the total has landed on the payout, before settling. |
 | Settle | `collect(roundId)` | Required after every round. Idempotent, so it is retried with backoff. |
 
 **Errors** are mapped to what the player sees (`classifyError`):
@@ -92,17 +97,35 @@ for editor autocomplete via `jsconfig.json`):
 | No backend | `BRIDGE_READY_TIMEOUT`, `OPEN_TIMEOUT`, `ENGINE_NOT_AVAILABLE`, script missing | "Can't reach the game server". There is no silent fallback to fake money. |
 | Refused | anything else (e.g. insufficient balance) | A message; the balance refreshes from the error when it carries one. |
 
-**Other safeguards:** the SDK script must load over https (SRI supported via
+**Other safeguards:** the SDK scripts must load over https (SRI supported via
 `integrity`); the service worker never caches cross-origin requests, so the
 SDK can't be pinned to a stale build and no money call is ever answered from
 a cache; the platform's `GAME_CLOSE_REQUESTED` closes the SDK session; demo
 and practice sessions are badged on screen; `window.game` is only exposed with
 `?debug`, and even then can only change visuals, never a balance or payout.
 
-**To finish setup:** set `backend.rollerz.scriptUrl` in `js/config.js` to the
-SDK script for the target environment, from the Rollerz docs. The npm
-package's `dist/sdk.global.js` is a *development* build wired to a localhost
-bridge — it is for types and local tooling, not for shipping.
+**Ragency** is the SDK extension that checks the win the game shows against
+the win the server paid. Because the total always lands exactly on the
+payout, every round reports a match. Mid-round the total can dip below zero
+from bombs, so the game reports the payout that total stands for (floored at
+zero) as `winAmount` and the raw figure on screen as `score`, which Ragency
+records without checking.
+
+**Presets** are ladders of bands: `classic` (default: 0, 0.5, 1, 2, 5, 20),
+`steady` (0–3), `spiky` (0–100), `always-pays` (0.2–5) and `ragency`
+(0–49.98). The menu shows the preset's top band; the results screen shows the
+whole ladder with the band the shot landed in lit, plus the exact multiple.
+
+**Test outcomes:** set `backend.rollerz.testOutcome` to `NO_WIN`, `TOP_BAND`
+or `BAND_0`…`BAND_11` to force every round while testing. The server honours
+it only where test outcomes are allowed and refuses every play elsewhere, so
+keep it empty to ship.
+
+**Environments:** the configured scripts are the **testing** environment's
+(`https://test.rollerz.dev/…`). Each SDK build fixes its own environment and
+bridge, so switch both URLs to the production ones from the production docs
+at launch. The npm package's `dist/sdk.global.js` is a development build wired
+to a localhost bridge, for types only.
 
 ## Tuning
 
@@ -111,7 +134,7 @@ Everything lives in [`js/config.js`](js/config.js):
 | Knob | What it does |
 | --- | --- |
 | `backend.provider` | `'rollerz'` (real rounds) or `'practice'` (offline, fake money, badged). |
-| `backend.rollerz.*` | SDK script URL, SRI hash, logging, collect retries. |
+| `backend.rollerz.*` | SDK and Ragency script URLs (and optional SRI hashes), preset, test outcome, logging, collect retries. |
 | `backend.practice.*` | The practice backend's balance, play amounts and local multiplier ladder. |
 | `director.*` | How hard/late results are steered toward the payout. |
 | `fruits[].paytable` | Per-fruit value shapes (`mult` × share); negative entries are the bombs. Presentation only. |

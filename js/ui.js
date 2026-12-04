@@ -34,6 +34,8 @@ export class UI {
       results: $('results'),
       resBet: $('res-bet'),
       resMult: $('res-mult'),
+      resLadder: $('res-ladder'),
+      menuMax: $('menu-max'),
       resPayout: $('res-payout'),
       resNet: $('res-net'),
       resBalance: $('res-balance'),
@@ -69,6 +71,7 @@ export class UI {
       onRoundEnd: (summary) => this.handlers.onRoundEnd?.(summary),
       onBomb: () => this.flashVignette(),
       onFrenzy: (on) => this.setFrenzy(on),
+      onWinChange: (total) => this.handlers.onWinChange?.(total),
     };
   }
 
@@ -104,6 +107,13 @@ export class UI {
     const text = mode === 'demo' ? 'Demo' : mode === 'practice' ? 'Practice · not real money' : '';
     this.el.modeBadge.textContent = text;
     this.el.modeBadge.classList.toggle('hidden', !text);
+  }
+
+  // The preset's top band, as a teaser on the menu.
+  setLadder(ladder) {
+    const top = ladder?.length ? Math.max(...ladder) : null;
+    this.el.menuMax.textContent = top ? `Win up to ×${Number(top.toFixed(2))}` : '';
+    this.el.menuMax.classList.toggle('hidden', !top);
   }
 
   // --- bet stepper ----------------------------------------------------------------
@@ -215,10 +225,19 @@ export class UI {
 
   // Shown as soon as the total lands; `balance` null means the collect is
   // still settling, and "Play again" waits for it.
-  showResults({ stake, payout, multiple, balance }) {
+  showResults({ stake, payout, multiple, band, ladder, balance }) {
     const net = payout - stake;
     this.el.resBet.textContent = this.formatMoney(stake);
     this.el.resMult.textContent = `×${Number(multiple.toFixed(2))}`;
+    // The preset's bands, low to high, with the one this shot landed in lit.
+    const bands = Array.isArray(ladder) ? ladder : [];
+    this.el.resLadder.replaceChildren(...bands.map((m, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'band' + (i === band ? ' hit' : '');
+      chip.textContent = `×${Number(m.toFixed(2))}`;
+      return chip;
+    }));
+    this.el.resLadder.classList.toggle('hidden', !bands.length);
     this.el.resPayout.textContent = this.formatMoney(payout);
     this.el.resNet.textContent = (net > 0 ? '+' : '') + this.formatMoney(net);
     this.el.resNet.classList.toggle('neg', net < 0);

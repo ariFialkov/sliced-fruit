@@ -3,8 +3,13 @@
     "target": "ES2022",
     "module": "ES2022",
     "moduleResolution": "bundler",
-    "types": ["@rollerz/sdk"],
+    "types": [
+      "@rollerz/sdk",
+      "@rollerz/ragency"
+    ],
     "checkJs": false
   },
-  "include": ["js/**/*.js"]
+  "include": [
+    "js/**/*.js"
+  ]
 }

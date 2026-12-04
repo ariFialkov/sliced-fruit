@@ -23,6 +23,8 @@ export class Flow {
     ui.handlers = {
       onPlay: () => this.startRound(),
       onRoundEnd: (summary) => this.finishRound(summary),
+      // Every change to the total on screen goes to Ragency with the round.
+      onWinChange: (total) => this.round && this.backend.showWin(this.round.roundId, total),
     };
   }
 
@@ -43,6 +45,7 @@ export class Flow {
     this.ui.setMode(s.mode);
     this.game.setBalance(s.balance);
     this.ui.setPlayAmounts(s.playAmounts, s.defaultPlayAmount);
+    this.ui.setLadder(s.ladder);
     this.ui.setConnecting(false);
     if (s.resumed) {
       const paid = s.resumed.payout;
@@ -65,6 +68,7 @@ export class Flow {
     this.busy = true;
     this.ui.enterRound();
     this.game.beginCountdown();
+    this.backend.resetShownWin(); // the HUD total is back at zero
 
     // The play runs while the countdown shows, hiding the round trip.
     const play = this.backend.play(stake);
@@ -87,11 +91,13 @@ export class Flow {
     this.game.startRound(round);
   }
 
-  // The game has landed the total on the payout; now settle it for real.
+  // The game has landed the total on the payout: report the played-out
+  // result to Ragency, then settle it for real.
   async finishRound() {
     const r = this.round;
     if (!r) return;
-    this.ui.showResults({ stake: r.stake, payout: r.payout, multiple: r.multiple, balance: null });
+    this.backend.reportPlayedOut(r.roundId, r.payout);
+    this.ui.showResults({ stake: r.stake, payout: r.payout, multiple: r.multiple, band: r.band, ladder: r.ladder, balance: null });
     try {
       const settled = await this.backend.collect(r.roundId);
       this.game.setBalance(settled.balance);
