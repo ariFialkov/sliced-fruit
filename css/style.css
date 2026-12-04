@@ -135,11 +135,23 @@ html, body {
   margin-bottom: 8px;
 }
 
-#bet-chips {
+.stepper {
   display: flex;
+  align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 18px;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.step-btn { min-width: 48px; font-size: 22px; line-height: 1; padding: 9px 0; }
+.step-btn:disabled { opacity: 0.35; cursor: default; }
+
+.bet-amount {
+  min-width: 120px;
+  font-size: 26px;
+  font-weight: 800;
+  color: #ffe066;
+  font-variant-numeric: tabular-nums;
 }
 
 .chip {
@@ -429,3 +441,30 @@ html, body {
 .studio-name { font-weight: 900; }
 .studio-labs { font-weight: 300; }
 .studio-bar { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.5); }
+
+/* --- backend states ---------------------------------------------------------- */
+
+.btn-primary.loading { opacity: 0.7; }
+.btn-primary:disabled, .btn-ghost:disabled { opacity: 0.45; cursor: default; }
+
+.mode-badge {
+  position: fixed;
+  left: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 40;
+  pointer-events: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #3b2400;
+  background: linear-gradient(135deg, #ffd43b, #ff922b);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+}
+
+#notice { z-index: 60; background: rgba(8, 4, 26, 0.6); }
+.notice-msg { margin: 4px 0 20px; line-height: 1.5; opacity: 0.85; }
+.notice-actions { display: flex; flex-direction: column; gap: 8px; }
+.notice-actions .btn-primary { margin-bottom: 0; }

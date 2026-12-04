@@ -1,6 +1,6 @@
 // Service worker: precache the whole game so it installs and plays offline.
 // Bump VERSION whenever any asset changes.
-const VERSION = 'sliced-fruit-v12';
+const VERSION = 'sliced-fruit-v13';
 
 const ASSETS = [
   './',
@@ -8,6 +8,8 @@ const ASSETS = [
   './manifest.json',
   './css/style.css',
   './js/main.js',
+  './js/flow.js',
+  './js/backend.js',
   './js/game.js',
   './js/ui.js',
   './js/config.js',
@@ -39,14 +41,21 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// Only this game's own files are served from the cache. Everything
+// cross-origin (the Rollerz SDK script and anything it talks to) always goes
+// to the network: a cached SDK would pin a stale build, and money calls must
+// never be answered from a cache.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  if (new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     caches.match(e.request).then((cached) =>
       cached ||
       fetch(e.request).then((res) => {
-        const copy = res.clone();
-        caches.open(VERSION).then((cache) => cache.put(e.request, copy));
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(VERSION).then((cache) => cache.put(e.request, copy));
+        }
         return res;
       }),
     ),

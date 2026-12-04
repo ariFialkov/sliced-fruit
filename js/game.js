@@ -1,11 +1,13 @@
 // ============================================================================
-// Game engine: Three.js scene, fruit lifecycle, swipe slicing, betting flow,
-// and the 60-second round loop. UI concerns stay in ui.js — the game reports
-// state through the callbacks passed to the constructor:
+// Game engine: Three.js scene, fruit lifecycle, swipe slicing and the round
+// loop. It never moves money: the balance it shows and the payout a round
+// travels to both come from the backend (see backend.js / flow.js). UI
+// concerns stay in ui.js — the game reports through its callbacks:
 //   onHud(state)        — balance / timer / round total changed
-//   onRoundEnd(summary) — round finished
+//   onRoundEnd(summary) — the round's total has landed on its payout
 //   onBomb()            — a disguised bomb went off (for screen shake/vignette)
-//   onInsufficient()    — swipe rejected because balance can't cover the bet
+//   onFrenzy(on)        — the frenzy window opened or closed
+//   formatMoney(minor)  — formats integer minor units for labels
 // ============================================================================
 
 import * as THREE from '../lib/three.module.min.js';
@@ -35,8 +37,6 @@ function rgb(c) {
   return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 }
 
-const BALANCE_KEY = 'sliced-fruit-balance';
-
 export class Game {
   constructor({ container, sceneCanvas, trailCanvas, callbacks }) {
     this.cfg = prepareConfig(CONFIG);
@@ -45,11 +45,9 @@ export class Game {
     this.trailCanvas = trailCanvas;
     this.trailCtx = trailCanvas.getContext('2d');
 
-    const saved = parseFloat(localStorage.getItem(BALANCE_KEY));
-    this.balance = Number.isFinite(saved) ? saved : this.cfg.startingBalance;
-
-    this.selectedBet = this.cfg.defaultBet;
-    this.mode = 'ambient'; // ambient | countdown | playing
+    this.balance = 0;      // minor units, always the backend's figure
+    this.selectedBet = 0;  // minor units, one of the backend's play amounts
+    this.mode = 'ambient'; // ambient | countdown | playing | settling
     this.elapsed = 0;
     this.spawnTimer = 1;
     this.fruits = [];
@@ -175,24 +173,26 @@ export class Game {
     this.pushHud();
   }
 
-  get activeBet() {
-    return this.mode === 'playing' ? this.director.bet : this.selectedBet;
-  }
-
-  // Baseline currency value of one slice of this fruit, used by the rolling
-  // labels (the director computes the real thing identically at slice time).
-  shareFor(def) {
-    return (this.activeBet / this.cfg.director.expectedSlices) * def.valueFactor;
-  }
-
-  saveBalance() {
-    localStorage.setItem(BALANCE_KEY, String(this.balance));
-  }
-
-  addFunds(amount) {
-    this.balance += amount;
-    this.saveBalance();
+  setBalance(minor) {
+    this.balance = minor;
     this.pushHud();
+  }
+
+  get inRound() {
+    return this.mode === 'playing' || this.mode === 'settling';
+  }
+
+  get activeBet() {
+    return this.inRound ? this.director.stake : this.selectedBet;
+  }
+
+  // Baseline value of one slice of this fruit, used by the rolling labels
+  // (the director computes the real thing the same way at slice time).
+  shareFor(def) {
+    const share = this.inRound
+      ? this.director.share
+      : this.selectedBet / this.cfg.director.expectedSlices;
+    return share * def.valueFactor;
   }
 
   pushHud() {
@@ -209,19 +209,24 @@ export class Game {
 
   beginCountdown() {
     this.mode = 'countdown';
+    this.director.reset();
     this.pushHud();
   }
 
-  // The bet is debited once, up front, when the round begins.
-  startRound() {
-    const bet = this.selectedBet;
-    if (this.balance < bet) return false;
-    this.balance -= bet;
-    this.saveBalance();
+  // Back to the menu without playing (the play request failed).
+  abortCountdown() {
+    this.mode = 'ambient';
+    this.pushHud();
+  }
+
+  // Starts the 30 seconds for a round the backend has already played:
+  // `round` = { stake, payout, balance } in minor units, balance after debit.
+  startRound(round) {
     this.mode = 'playing';
     this.elapsed = 0;
     this.spawnTimer = 0.4;
-    this.director.startRound(bet);
+    this.balance = round.balance;
+    this.director.startRound(round.stake, round.payout);
     this.blender?.reset();
 
     // Maybe schedule this round's frenzy window.
@@ -233,7 +238,6 @@ export class Game {
         : null;
 
     this.pushHud();
-    return true;
   }
 
   setFrenzy(on) {
@@ -245,22 +249,44 @@ export class Game {
     this.cb.onFrenzy?.(on);
   }
 
+  // Time's up: no more value events. Whatever small remainder separates the
+  // total from the payout comes out of the blender as the final blend, so the
+  // total on screen ends exactly on what the server pays.
   endRound() {
     if (this.frenzy.active) this.setFrenzy(false);
     this.frenzy.scheduledAt = null;
-    const total = this.director.runningTotal;
-    const payout = this.cfg.floorPayout ? Math.max(0, total) : total;
-    this.balance += payout;
-    this.saveBalance();
-    this.mode = 'ambient';
+    this.mode = 'settling';
+    const remainder = this.director.settle();
+    if (remainder !== 0) this.finalBlend(remainder);
     this.pushHud();
-    this.cb.onRoundEnd?.({
-      bet: this.director.bet,
-      total,
-      payout,
-      net: payout - this.director.bet,
-      balance: this.balance,
-    });
+    setTimeout(() => {
+      this.mode = 'ambient';
+      this.pushHud();
+      this.cb.onRoundEnd?.({ stake: this.director.stake, payout: this.director.targetTotal });
+    }, remainder !== 0 ? 1500 : 700);
+  }
+
+  finalBlend(remainder) {
+    const pos = this.blender
+      ? this.blender.mouth()
+      : new THREE.Vector3(0, this.camY - this.halfH + 2, 0);
+    if (this.blender) {
+      this.blender.absorb(remainder > 0 ? 0xffd43b : 0x4a4a55);
+      this.blender.cooldown = 2;
+    }
+    if (remainder > 0) {
+      this.effects.juiceBurst(pos, 0xffd43b, 16, 6);
+      this.effects.juiceBurst(pos, 0xfff3bf, 8, 4);
+      sfxWin();
+    } else {
+      this.effects.bombExplosion(pos, new THREE.Vector3(0, 2.5, 0));
+      this.shake = 0.3;
+      sfxBoom();
+    }
+    const label = new PrizeLabel(this.scene, () => [remainder], (v) => this.cb.formatMoney(v));
+    label.land(remainder);
+    label.sprite.position.set(pos.x, pos.y + 1.0, 0);
+    this.deadLabels.push(label);
   }
 
   // -- fruit lifecycle --------------------------------------------------------
@@ -275,7 +301,8 @@ export class Game {
     const goldenAllowed =
       this.mode !== 'playing' ||
       this.elapsed < this.cfg.roundSeconds - gd.cutoffSeconds;
-    const golden = goldenAllowed && Math.random() < gd.chance;
+    const golden = goldenAllowed && Math.random() < gd.chance &&
+      (this.mode !== 'playing' || this.director.canSpawnGolden());
 
     if (golden) applyGoldSkin(group);
     else if (this.frenzy.active) applyGlow(group);
@@ -378,7 +405,7 @@ export class Game {
     const ambient = this.mode !== 'playing';
     let max = ambient ? s.ambientMaxConcurrent : s.maxConcurrent;
     if (this.frenzy.active) max = fz.maxConcurrent;
-    if (this.mode === 'countdown') return;
+    if (this.mode === 'countdown' || this.mode === 'settling') return;
 
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0 || this.fruits.length >= max) return;
@@ -508,7 +535,7 @@ export class Game {
     b.cooldown = this.cfg.blender.catchCooldown;
 
     if (f.golden) {
-      const m = pickWeighted(this.cfg.golden.multipliers, e => e.w).m;
+      const m = this.director.pickGoldenMult(this.cfg.golden.multipliers);
       this.director.applyGolden(m);
       b.absorb(0xffd700);
       this.effects.juiceBurst(pos, 0xffd700, 16, 6);
@@ -594,7 +621,7 @@ export class Game {
 
     if (f.golden) {
       // Bonus fruit: multiplies the round total, always a celebration.
-      const m = pickWeighted(this.cfg.golden.multipliers, e => e.w).m;
+      const m = this.director.pickGoldenMult(this.cfg.golden.multipliers);
       this.director.applyGolden(m);
       const pieces = buildHalves(f.def);
       applyGoldSkin(pieces.a);

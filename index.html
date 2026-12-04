@@ -43,6 +43,7 @@
   <div id="frenzy-glow" class="hidden"></div>
   <div id="frenzy-banner" class="hidden">FRENZY!</div>
   <div id="toast" class="hidden"></div>
+  <div id="mode-badge" class="mode-badge hidden"></div>
 
   <div id="menu" class="overlay">
     <div class="menu-stack">
@@ -97,11 +98,14 @@
       <p class="tagline">Place your bet. Slice to collect.</p>
 
       <div class="menu-card">
-        <div class="menu-balance">Balance&nbsp;<span id="menu-balance">$0.00</span></div>
+        <div class="menu-balance">Balance&nbsp;<span id="menu-balance">—</span></div>
         <div id="bet-label">Your bet</div>
-        <div id="bet-chips"></div>
-        <button id="btn-play" class="btn-primary">Bet &amp; Play &middot; 30s</button>
-        <button id="btn-funds" class="btn-ghost hidden">+ Add demo funds</button>
+        <div class="stepper">
+          <button id="bet-down" class="chip step-btn" aria-label="Lower bet" disabled>−</button>
+          <div id="bet-amount" class="bet-amount">—</div>
+          <button id="bet-up" class="chip step-btn" aria-label="Raise bet" disabled>+</button>
+        </div>
+        <button id="btn-play" class="btn-primary loading" disabled>Connecting…</button>
       </div>
 
       <div class="menu-spacer"></div>
@@ -123,12 +127,20 @@
     <div class="panel">
       <h2>Time&rsquo;s up!</h2>
       <div class="stat"><span>Bet</span><span id="res-bet"></span></div>
-      <div class="stat"><span>Round total</span><span id="res-total"></span></div>
+      <div class="stat"><span>Multiplier</span><span id="res-mult"></span></div>
       <div class="stat big"><span>Payout</span><span id="res-payout"></span></div>
       <div class="stat"><span>Net</span><span id="res-net"></span></div>
       <div class="stat"><span>Balance</span><span id="res-balance"></span></div>
       <button id="btn-again" class="btn-primary">Play again</button>
       <button id="btn-menu" class="btn-ghost">Menu</button>
+    </div>
+  </div>
+
+  <div id="notice" class="overlay hidden">
+    <div class="panel">
+      <h2 id="notice-title"></h2>
+      <p id="notice-msg" class="notice-msg"></p>
+      <div id="notice-actions" class="notice-actions"></div>
     </div>
   </div>
 

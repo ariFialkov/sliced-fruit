@@ -1,45 +1,64 @@
 // ============================================================================
 // Sliced Fruit — central tuning file.
-// Everything a designer may want to tweak lives here: RTP, paytables, spawn
-// pacing, director aggressiveness, physics. Values are plain numbers; the
-// engine (rng.js) renormalises paytables and round outcomes so the configured
-// RTP always holds exactly, no matter how the weights below are edited.
+//
+// The money lives on the server. With the `rollerz` backend, every round is
+// one Single Shot play: the server debits the stake, decides the multiplier,
+// and pays `totalWinAmount` (= multiplier × stake) at collect. Nothing in this
+// file can change what a round pays. The paytables, director and bonuses below
+// only choreograph HOW the round total travels to that server-decided amount.
 // ============================================================================
 
 export const CONFIG = {
-  currency: '$',
-  startingBalance: 1000,
+  backend: {
+    // 'rollerz' — real Single Shot rounds through the Rollerz SDK.
+    // 'practice' — offline, local, fake money, for development only. It is
+    //   labelled PRACTICE on screen and is never chosen automatically: if the
+    //   Rollerz SDK can't load, the game shows an error instead of falling back.
+    provider: 'rollerz',
 
-  // The player places ONE bet when the round starts (debited up front); the
-  // round total then trends toward bet × rtp by the end of the timer.
-  betOptions: [1, 5, 10, 20, 50],
-  defaultBet: 10,
+    rollerz: {
+      // Fallback id only: a platform launch names the game itself (`gameId=`).
+      gameId: 'sliced-fruit',
+      // The SDK script for the environment the game targets, from the Rollerz
+      // docs (Getting started). The SDK build fixes its environment and bridge,
+      // so testing and production use different scripts. The npm package's
+      // dist/sdk.global.js is a development build wired to a localhost bridge;
+      // it is for types and local tooling, not for shipping.
+      scriptUrl: '',
+      // Optional Subresource Integrity hash for scriptUrl ('sha384-…').
+      integrity: '',
+      enableLogging: false,
+      // collect() is idempotent, so a failed collect is retried this many
+      // times with backoff before asking the player to reload.
+      collectAttempts: 6,
+      // How long to wait for the SDK script to load before giving up.
+      scriptTimeoutMs: 15000,
+    },
+
+    practice: {
+      // Everything here is in major units (dollars) for readability.
+      startingBalance: 1000,
+      playAmounts: [1, 5, 10, 20, 50],
+      defaultPlayAmount: 10,
+      // Target return-to-player of the local stand-in for the server roll.
+      rtp: 1.0,
+      // Local stand-in for the server's multiplier ladder. Weights are
+      // free-form: rng.js rescales `t` so the expected value equals `rtp`.
+      roundOutcomes: [
+        { t: 0.0, w: 8 },
+        { t: 0.3, w: 22 },
+        { t: 0.6, w: 20 },
+        { t: 0.9, w: 18 },
+        { t: 1.2, w: 14 },
+        { t: 1.8, w: 10 },
+        { t: 2.5, w: 5 },
+        { t: 4.0, w: 2.4 },
+        { t: 8.0, w: 0.6 },
+      ],
+    },
+  },
 
   roundSeconds: 30,
-
-  // Target return-to-player across a full round (1.0 = break even on average).
-  // The pre-round "roll" and the fruit director both derive from this number.
-  rtp: 1.0,
-
-  // If true the player can never cash out below zero — a negative round total
-  // simply pays nothing (losses are capped at the amount staked).
-  floorPayout: true,
-
-  // Pre-round roll: the round's expected outcome expressed as a multiplier of
-  // the bet. Sampled once before the round starts; the director then steers
-  // the round total toward bet × t. Weights are free-form — rng.js rescales
-  // the `t` values so the expected value equals `rtp` exactly.
-  roundOutcomes: [
-    { t: 0.0, w: 8 },
-    { t: 0.3, w: 22 },
-    { t: 0.6, w: 20 },
-    { t: 0.9, w: 18 },
-    { t: 1.2, w: 14 },
-    { t: 1.8, w: 10 },
-    { t: 2.5, w: 5 },
-    { t: 4.0, w: 2.4 },
-    { t: 8.0, w: 0.6 },
-  ],
 
   // How hard the director pulls slice outcomes toward the round target.
   director: {
@@ -49,7 +68,7 @@ export const CONFIG = {
     maxBias: 1.9,      // steering strength in the final seconds
     ramp: 1.6,         // >1 = stays subtle early, tightens late
     minSliceRate: 0.4, // assumed slices/sec floor when estimating what's left
-    rateEmaAlpha: 0.25,// smoothing for the player's observed slice rate
+    rateWindow: 6,     // seconds of recent slicing used to estimate the pace
     jitter: 0.35,      // random wobble on the desired per-slice value
   },
 

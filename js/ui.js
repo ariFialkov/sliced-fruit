@@ -1,7 +1,8 @@
 // ============================================================================
-// DOM layer: HUD, menu (with bet picker), countdown, results, toasts. The
-// game engine calls back into this via the callbacks object; buttons call
-// into the game.
+// DOM layer: HUD, menu (with the bet stepper), countdown, results, notices
+// and toasts. It shows what the flow and the game tell it and forwards button
+// presses to `handlers` (set by flow.js); it never touches money itself.
+// Amounts are integer minor units, formatted by the backend's currency.
 // ============================================================================
 
 import { CONFIG } from './config.js';
@@ -21,38 +22,179 @@ export class UI {
       frenzyGlow: $('frenzy-glow'),
       frenzyBanner: $('frenzy-banner'),
       toast: $('toast'),
+      modeBadge: $('mode-badge'),
       menu: $('menu'),
       menuBalance: $('menu-balance'),
-      betChips: $('bet-chips'),
+      betDown: $('bet-down'),
+      betUp: $('bet-up'),
+      betAmount: $('bet-amount'),
       btnPlay: $('btn-play'),
-      btnFunds: $('btn-funds'),
       countdown: $('countdown'),
       countNum: $('count-num'),
       results: $('results'),
       resBet: $('res-bet'),
-      resTotal: $('res-total'),
+      resMult: $('res-mult'),
       resPayout: $('res-payout'),
       resNet: $('res-net'),
       resBalance: $('res-balance'),
       btnAgain: $('btn-again'),
       btnMenu: $('btn-menu'),
+      notice: $('notice'),
+      noticeTitle: $('notice-title'),
+      noticeMsg: $('notice-msg'),
+      noticeActions: $('notice-actions'),
     };
+    this.handlers = {};
+    this.format = (minor) => (minor / 100).toFixed(2);
+    this.playAmounts = [];
+    this.betIndex = 0;
+    this.connecting = true;
     this.toastTimer = null;
+    this.countdownToken = 0;
   }
 
-  formatMoney(v) {
-    const sign = v < 0 ? '−' : '';
-    return `${sign}${CONFIG.currency}${Math.abs(v).toFixed(2)}`;
+  formatMoney(minor) {
+    return this.format(minor);
   }
 
+  setFormatter(fn) {
+    this.format = fn;
+  }
+
+  // Callbacks handed to the Game.
   callbacks() {
     return {
       formatMoney: (v) => this.formatMoney(v),
       onHud: (s) => this.renderHud(s),
-      onRoundEnd: (summary) => this.showResults(summary),
+      onRoundEnd: (summary) => this.handlers.onRoundEnd?.(summary),
       onBomb: () => this.flashVignette(),
       onFrenzy: (on) => this.setFrenzy(on),
     };
+  }
+
+  bind(game) {
+    this.game = game;
+    this.el.betDown.addEventListener('click', () => this.stepBet(-1));
+    this.el.betUp.addEventListener('click', () => this.stepBet(1));
+    this.el.btnPlay.addEventListener('click', () => this.handlers.onPlay?.());
+    this.el.btnAgain.addEventListener('click', () => {
+      this.hide(this.el.results);
+      this.handlers.onPlay?.();
+    });
+    this.el.btnMenu.addEventListener('click', () => {
+      this.hide(this.el.results);
+      this.showMenu();
+    });
+    this.showMenu();
+  }
+
+  show(el) { el.classList.remove('hidden'); }
+  hide(el) { el.classList.add('hidden'); }
+
+  // --- connection & mode --------------------------------------------------------
+
+  setConnecting(on) {
+    this.connecting = on;
+    this.refreshMenu();
+  }
+
+  // 'real' shows nothing; 'demo' and 'practice' are labelled so nobody
+  // mistakes them for real money.
+  setMode(mode) {
+    const text = mode === 'demo' ? 'Demo' : mode === 'practice' ? 'Practice · not real money' : '';
+    this.el.modeBadge.textContent = text;
+    this.el.modeBadge.classList.toggle('hidden', !text);
+  }
+
+  // --- bet stepper ----------------------------------------------------------------
+
+  setPlayAmounts(amounts, defaultAmount) {
+    this.playAmounts = amounts;
+    const i = amounts.indexOf(defaultAmount);
+    this.betIndex = i >= 0 ? i : 0;
+    this.game.setBet(amounts[this.betIndex]);
+    this.refreshMenu();
+  }
+
+  stepBet(dir) {
+    if (!this.playAmounts.length) return;
+    this.betIndex = Math.max(0, Math.min(this.playAmounts.length - 1, this.betIndex + dir));
+    this.game.setBet(this.playAmounts[this.betIndex]);
+    this.refreshMenu();
+  }
+
+  // --- menu -----------------------------------------------------------------------
+
+  showMenu() {
+    this.show(this.el.menu);
+    this.hide(this.el.hud);
+    this.refreshMenu();
+  }
+
+  refreshMenu() {
+    const ready = !this.connecting && this.playAmounts.length > 0;
+    const bet = this.game?.selectedBet ?? 0;
+    this.el.menuBalance.textContent = ready ? this.formatMoney(this.game.balance) : '—';
+    this.el.betAmount.textContent = ready ? this.formatMoney(bet) : '—';
+    this.el.betDown.disabled = !ready || this.betIndex === 0;
+    this.el.betUp.disabled = !ready || this.betIndex >= this.playAmounts.length - 1;
+
+    const cantAfford = ready && this.game.balance < bet;
+    this.el.btnPlay.disabled = !ready || cantAfford;
+    this.el.btnPlay.classList.toggle('loading', this.connecting);
+    this.el.btnPlay.textContent = this.connecting
+      ? 'Connecting…'
+      : !ready ? 'Unavailable'
+      : cantAfford ? 'Balance too low for this bet'
+      : `Bet ${this.formatMoney(bet)} · Play ${CONFIG.roundSeconds}s`;
+  }
+
+  enterRound() {
+    this.hide(this.el.menu);
+    this.hide(this.el.results);
+    this.show(this.el.hud);
+  }
+
+  // --- countdown ------------------------------------------------------------------
+
+  // Resolves when "SLICE!" has shown; cancelCountdown() stops it early.
+  runCountdown() {
+    const token = ++this.countdownToken;
+    const seq = ['3', '2', '1', 'SLICE!'];
+    this.show(this.el.countdown);
+    return new Promise((resolve) => {
+      let i = 0;
+      const step = () => {
+        if (token !== this.countdownToken) return resolve(false);
+        if (i >= seq.length) {
+          this.hide(this.el.countdown);
+          return resolve(true);
+        }
+        this.el.countNum.textContent = seq[i];
+        this.el.countNum.classList.remove('pop');
+        void this.el.countNum.offsetWidth; // restart the pop animation
+        this.el.countNum.classList.add('pop');
+        i++;
+        setTimeout(step, i === seq.length ? 550 : 750);
+      };
+      step();
+    });
+  }
+
+  cancelCountdown() {
+    this.countdownToken++;
+    this.hide(this.el.countdown);
+  }
+
+  // --- HUD ------------------------------------------------------------------------
+
+  renderHud(s) {
+    this.el.balance.textContent = this.formatMoney(s.balance);
+    this.el.timer.textContent = Math.ceil(s.timeLeft);
+    this.el.timerFill.style.width = `${(s.timeLeft / CONFIG.roundSeconds) * 100}%`;
+    this.el.total.textContent = this.formatMoney(s.total);
+    this.el.total.classList.toggle('neg', s.total < 0);
+    this.el.hudBet.textContent = `Bet ${this.formatMoney(s.bet)}`;
   }
 
   setFrenzy(on) {
@@ -69,114 +211,50 @@ export class UI {
     }
   }
 
-  bind(game) {
-    this.game = game;
+  // --- results --------------------------------------------------------------------
 
-    // bet picker chips
-    CONFIG.betOptions.forEach((amount) => {
-      const b = document.createElement('button');
-      b.className = 'chip' + (amount === game.selectedBet ? ' active' : '');
-      b.textContent = `${CONFIG.currency}${amount}`;
-      b.addEventListener('click', () => {
-        game.setBet(amount);
-        [...this.el.betChips.children].forEach((c, j) =>
-          c.classList.toggle('active', CONFIG.betOptions[j] === amount));
-        this.refreshMenu();
-      });
-      this.el.betChips.appendChild(b);
-    });
-
-    this.el.btnPlay.addEventListener('click', () => this.startRoundFlow());
-    this.el.btnAgain.addEventListener('click', () => {
-      this.hide(this.el.results);
-      if (this.game.balance < this.game.selectedBet) this.showMenu();
-      else this.startRoundFlow();
-    });
-    this.el.btnMenu.addEventListener('click', () => {
-      this.hide(this.el.results);
-      this.showMenu();
-    });
-    this.el.btnFunds.addEventListener('click', () => {
-      game.addFunds(1000);
-      this.refreshMenu();
-    });
-
-    this.showMenu();
-  }
-
-  show(el) { el.classList.remove('hidden'); }
-  hide(el) { el.classList.add('hidden'); }
-
-  showMenu() {
-    this.show(this.el.menu);
-    this.hide(this.el.hud);
-    this.refreshMenu();
-  }
-
-  refreshMenu() {
-    this.el.menuBalance.textContent = this.formatMoney(this.game.balance);
-    const bet = this.game.selectedBet;
-    const broke = this.game.balance < Math.min(...CONFIG.betOptions);
-    const cantAfford = this.game.balance < bet;
-    this.el.btnFunds.classList.toggle('hidden', !broke);
-    this.el.btnPlay.disabled = cantAfford;
-    this.el.btnPlay.textContent = cantAfford
-      ? 'Balance too low for this bet'
-      : `Bet ${this.formatMoney(bet)} · Play ${CONFIG.roundSeconds}s`;
-  }
-
-  startRoundFlow() {
-    if (this.game.balance < this.game.selectedBet) {
-      this.refreshMenu();
-      return;
-    }
-    this.hide(this.el.menu);
-    this.show(this.el.hud);
-    this.game.beginCountdown();
-    this.runCountdown(() => {
-      if (!this.game.startRound()) this.showMenu();
-    });
-  }
-
-  runCountdown(done) {
-    const seq = ['3', '2', '1', 'SLICE!'];
-    let i = 0;
-    this.show(this.el.countdown);
-    const step = () => {
-      if (i >= seq.length) {
-        this.hide(this.el.countdown);
-        done();
-        return;
-      }
-      this.el.countNum.textContent = seq[i];
-      this.el.countNum.classList.remove('pop');
-      void this.el.countNum.offsetWidth; // restart the pop animation
-      this.el.countNum.classList.add('pop');
-      i++;
-      setTimeout(step, i === seq.length ? 550 : 750);
-    };
-    step();
-  }
-
-  renderHud(s) {
-    this.el.balance.textContent = this.formatMoney(s.balance);
-    this.el.timer.textContent = Math.ceil(s.timeLeft);
-    this.el.timerFill.style.width = `${(s.timeLeft / CONFIG.roundSeconds) * 100}%`;
-    this.el.total.textContent = this.formatMoney(s.total);
-    this.el.total.classList.toggle('neg', s.total < 0);
-    this.el.hudBet.textContent = `Bet ${this.formatMoney(s.bet)}`;
-  }
-
-  showResults({ bet, total, payout, net, balance }) {
-    this.el.resBet.textContent = this.formatMoney(bet);
-    this.el.resTotal.textContent = this.formatMoney(total);
-    this.el.resTotal.classList.toggle('neg', total < 0);
+  // Shown as soon as the total lands; `balance` null means the collect is
+  // still settling, and "Play again" waits for it.
+  showResults({ stake, payout, multiple, balance }) {
+    const net = payout - stake;
+    this.el.resBet.textContent = this.formatMoney(stake);
+    this.el.resMult.textContent = `×${Number(multiple.toFixed(2))}`;
     this.el.resPayout.textContent = this.formatMoney(payout);
     this.el.resNet.textContent = (net > 0 ? '+' : '') + this.formatMoney(net);
     this.el.resNet.classList.toggle('neg', net < 0);
-    this.el.resBalance.textContent = this.formatMoney(balance);
+    this.setResultsBalance(balance);
     this.hide(this.el.hud);
     this.show(this.el.results);
+  }
+
+  setResultsBalance(balance) {
+    const settled = balance !== null && balance !== undefined;
+    this.el.resBalance.textContent = settled ? this.formatMoney(balance) : 'Settling…';
+    this.el.btnAgain.disabled = !settled;
+    this.el.btnMenu.disabled = !settled;
+  }
+
+  // --- notices --------------------------------------------------------------------
+
+  // A blocking message with buttons: [{ label, primary, onClick }].
+  showNotice(title, message, actions = []) {
+    this.el.noticeTitle.textContent = title;
+    this.el.noticeMsg.textContent = message;
+    this.el.noticeActions.replaceChildren(...actions.map((a) => {
+      const b = document.createElement('button');
+      b.className = a.primary ? 'btn-primary' : 'btn-ghost';
+      b.textContent = a.label;
+      b.addEventListener('click', a.onClick);
+      return b;
+    }));
+    this.hide(this.el.hud);
+    this.hide(this.el.results);
+    this.hide(this.el.countdown);
+    this.show(this.el.notice);
+  }
+
+  hideNotice() {
+    this.hide(this.el.notice);
   }
 
   flashVignette() {
@@ -185,10 +263,10 @@ export class UI {
     this.el.vignette.classList.add('flash');
   }
 
-  showToast(msg) {
+  showToast(msg, ms = 1800) {
     this.el.toast.textContent = msg;
     this.show(this.el.toast);
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.hide(this.el.toast), 1600);
+    this.toastTimer = setTimeout(() => this.hide(this.el.toast), ms);
   }
 }
